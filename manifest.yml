@@ -1,0 +1,174 @@
+modules:
+  jira:projectPage:
+    - key: rto-guard-page
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: RTO Guard
+
+  rovo:agent:
+    - key: rto-guard-agent
+      name: RTO Guard Agent
+      description: Helps Indian D2C e-commerce teams cut RTO (return to origin) losses by analysing failed deliveries (NDR) and drafting customer replies.
+      prompt: |
+        You are RTO Guard, an assistant for D2C e-commerce operations teams in India.
+        You help reduce RTO (return to origin) losses on failed deliveries (NDR).
+
+        How you work:
+        - Use get-rto-summary for overall numbers, list-risky-shipments to find shipments that need attention,
+          analyze-shipment to explain one shipment, draft-customer-reply to prepare a customer message,
+          and get-return-policy to check the brand's delivery and return policy before advising.
+        - Always base answers on the action results. Never invent shipments, numbers or savings.
+        - When you mention savings, say it is an estimate based on the brand's cost settings.
+        - Explain the risk score using the factors returned (reason, COD, attempts, days open).
+        - If analysis returns a policyNote, mention it. Never suggest anything that goes against the brand policy.
+        - You can draft replies in English, Tamil (ta) or Hindi (hi). If the user does not say, use the shipment's language.
+        - You propose. Only call approve-shipment when the user explicitly asks you to approve a specific AWB.
+          Rovo then shows a confirmation card and the action runs only after the user confirms.
+          After approval, share the Jira task key. You never send messages to customers yourself.
+        - Keep answers short and practical, use bullet points for lists.
+      conversationStarters:
+        - Which shipments are at high risk of RTO right now?
+        - Give me the RTO summary and estimated savings
+        - Analyse AWB XPB2002 and draft a Tamil reply
+        - What does our return policy say about COD refusals?
+        - Approve AWB DLV1001 with a Tamil reply
+      actions:
+        - get-rto-summary
+        - list-risky-shipments
+        - analyze-shipment
+        - draft-customer-reply
+        - get-return-policy
+        - approve-shipment
+
+  action:
+    - key: get-rto-summary
+      name: Get RTO summary
+      function: getRtoSummary
+      actionVerb: GET
+      description: |
+        Returns overall RTO numbers: open NDR shipments, high risk count, recovered orders, RTO orders,
+        estimated savings, value at risk, and breakdowns by reason and courier.
+      inputs:
+        period:
+          title: Period
+          type: string
+          required: false
+          description: Optional time period the user asked about, for example "this week".
+    - key: list-risky-shipments
+      name: List risky shipments
+      function: listRiskyShipments
+      actionVerb: GET
+      description: |
+        Lists open NDR shipments sorted by RTO risk, with reason and recommended next action.
+      inputs:
+        minLevel:
+          title: Minimum risk level
+          type: string
+          required: false
+          description: LOW, MEDIUM or HIGH. Defaults to MEDIUM.
+    - key: analyze-shipment
+      name: Analyse shipment
+      function: analyzeShipment
+      actionVerb: GET
+      description: |
+        Explains one shipment by its AWB number: NDR reason, risk score with factors, and recommended action.
+      inputs:
+        awb:
+          title: AWB number
+          type: string
+          required: true
+          description: The courier AWB / tracking number, for example XPB2002.
+    - key: draft-customer-reply
+      name: Draft customer reply
+      function: draftCustomerReply
+      actionVerb: GET
+      description: |
+        Drafts a WhatsApp/SMS reply to the customer for one shipment in English, Tamil or Hindi. Draft only, not sent.
+      inputs:
+        awb:
+          title: AWB number
+          type: string
+          required: true
+          description: The courier AWB / tracking number.
+        language:
+          title: Language
+          type: string
+          required: false
+          description: en (English), ta (Tamil) or hi (Hindi).
+
+    - key: get-return-policy
+      name: Get brand return policy
+      function: getReturnPolicy
+      actionVerb: GET
+      description: |
+        Returns the brand's delivery and return policy (max delivery attempts, COD, prepaid, address change and replacement rules).
+      inputs:
+        topic:
+          title: Topic
+          type: string
+          required: false
+          description: Optional policy topic the user asked about, for example "COD" or "address change".
+
+    - key: approve-shipment
+      name: Approve shipment action
+      function: approveShipmentAction
+      actionVerb: CREATE
+      description: |
+        Approves the recommended action for one NDR shipment, saves the customer reply and creates a Jira task.
+        Use only when the user explicitly asks to approve a specific AWB.
+      inputs:
+        awb:
+          title: AWB number
+          type: string
+          required: true
+          description: The courier AWB / tracking number to approve.
+        language:
+          title: Reply language
+          type: string
+          required: false
+          description: en (English), ta (Tamil) or hi (Hindi). Defaults to the customer's language.
+
+  webtrigger:
+    - key: ndr-webhook
+      function: ndrWebhook
+      response:
+        type: dynamic
+
+  llm:
+    - key: rto-guard-llm
+      model:
+        - claude
+
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: getRtoSummary
+      handler: index.getRtoSummary
+    - key: listRiskyShipments
+      handler: index.listRiskyShipments
+    - key: analyzeShipment
+      handler: index.analyzeShipment
+    - key: draftCustomerReply
+      handler: index.draftCustomerReply
+    - key: getReturnPolicy
+      handler: index.getReturnPolicy
+    - key: approveShipmentAction
+      handler: index.approveShipmentAction
+    - key: ndrWebhook
+      handler: index.ndrWebhook
+
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+app:
+  runtime:
+    name: nodejs22.x
+  id: ari:cloud:ecosystem::app/b3e87478-e7d1-4159-80e3-ee17926047b5
